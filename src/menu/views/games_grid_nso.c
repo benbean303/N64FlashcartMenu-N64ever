@@ -38,6 +38,7 @@ static float pulse_counter = 0.0f;
 static float scroll_off    = 0.0f;   /* current eased view offset (px) */
 static bool  scroll_valid  = false;  /* false -> snap to target on next frame */
 static int   last_count    = -1;
+static float dim_level     = 0.0f;   /* eased popup dim 0..1 */
 
 /* Selected card rect as last drawn — the launch zoom animates out from it */
 static float sel_rect[4]   = { 288.0f, 216.0f, 352.0f, 264.0f };
@@ -227,9 +228,15 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g) {
     }
     rdpq_set_scissor(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT);
 
-    /* Popup/panel open: dim the shelf behind it, NSO-style */
-    if (g->dim) {
-        nso_shade_rect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, NSO_DIM_ALPHA);
+    /* Popup/panel open: dim the shelf behind it, NSO-style. Eased like the
+       viewport scroll so popups fade the shelf down instead of snapping. */
+    float dim_target = g->dim ? 1.0f : 0.0f;
+    float dim_diff = dim_target - dim_level;
+    if (fabsf(dim_diff) > 0.02f) dim_level += dim_diff * NSO_SCROLL_EASE;
+    else                         dim_level = dim_target;
+    if (dim_level > 0.02f) {
+        nso_shade_rect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                       (uint8_t)(NSO_DIM_ALPHA * dim_level));
     }
 
     /* Launch: black quad zooms out from the selected card to fullscreen while

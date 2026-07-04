@@ -2811,7 +2811,8 @@ static void process(menu_t *menu) {
        quad zooms out, then fire the real launch. A few extra frames hold on
        full black so the cut to the loader doesn't flash. */
     if (nso_launch_timer >= 0) {
-        nso_launch_timer++;
+        /* cap: the scene only needs "past the end"; don't count toward overflow */
+        if (nso_launch_timer <= NSO_LAUNCH_FRAMES + 4) nso_launch_timer++;
         if (nso_launch_timer == NSO_LAUNCH_FRAMES + 4) {
             /* Fire the launch but KEEP the timer running: the scene must hold
                on full black until the loader view actually takes over (the
@@ -3421,6 +3422,9 @@ static void draw(menu_t *menu, surface_t *d) {
                      show_history || show_metadata || grid_more_active || show_inspect);
         grid_nso_draw_scene(&ctx);
     } else {
+    /* Classic scene. Body intentionally NOT re-indented: it is untouched
+       upstream-derived code and re-indenting would bury the real diff. The
+       branch ends at the "end classic scene branch" marker below. */
     ui_components_background_draw();
 
     if (ss_active) {

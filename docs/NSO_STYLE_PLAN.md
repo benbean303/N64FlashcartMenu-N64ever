@@ -1,5 +1,14 @@
 # NSO-Style Favorites Grid — Integration Plan
 
+> **Status (2026-07-04):** Phases 1–4 implemented and verified on an Analogue 3D
+> (commits `ff13c1a`, `df2de4b`). Deviations from the plan below: cards are
+> 180×126 at 3-per-row (the planned 4-per-row collided visually with classic
+> Large tiles); the sidebar became a dim-the-shelf treatment under the existing
+> centered popups (the context-menu component is hard-centered); A launches
+> directly in Switch mode with Inspect moved to the R menu; grid SFX use the
+> existing SD-override mechanism (`sd:/menu/n64ever/audio/`) — no new slots
+> needed. Phase 5 (below) in progress.
+
 Goal: add an alternate "Switch style" render mode to the favorites grid, porting the
 presentation layer of [ArthCarvalho/n64menu](https://github.com/ArthCarvalho/n64menu)
 (reference clone: `~/n64menu-reference/src/main.c`) into `src/menu/views/games_grid.c`.
