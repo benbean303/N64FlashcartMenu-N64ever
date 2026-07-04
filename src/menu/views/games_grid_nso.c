@@ -26,6 +26,8 @@
 #define NSO_PULSE_STEP      0.15f
 /* Asymptotic scroll: fraction of the remaining distance covered per frame */
 #define NSO_SCROLL_EASE     0.4f
+/* Popup-open grid dim (matches n64menu's 0.5 title_brightness) */
+#define NSO_DIM_ALPHA       120
 
 /* NSO palette: dark charcoal backdrop, near-black card wells */
 #define NSO_COL_BG          RGBA32(0x2D, 0x2D, 0x2D, 0xFF)
@@ -36,6 +38,9 @@ static float pulse_counter = 0.0f;
 static float scroll_off    = 0.0f;   /* current eased view offset (px) */
 static bool  scroll_valid  = false;  /* false -> snap to target on next frame */
 static int   last_count    = -1;
+
+/* Selected card rect as last drawn — the launch zoom animates out from it */
+static float sel_rect[4]   = { 288.0f, 216.0f, 352.0f, 264.0f };
 
 /* Translucent black rectangle (box_draw is fill-mode only, which ignores alpha) */
 static void nso_shade_rect(float x0, float y0, float x1, float y1, uint8_t alpha) {
@@ -72,6 +77,7 @@ static void nso_card(const grid_nso_ctx_t *g, int gi, int cx, int cy, int cw, in
         /* Soft two-layer drop shadow: the selected card lifts off the shelf */
         nso_shade_rect(x0 - 2, y0 + 3, x1 + 6, y1 + 7, (uint8_t)(50.0f * anim));
         nso_shade_rect(x0,     y0 + 2, x1 + 4, y1 + 5, (uint8_t)(80.0f * anim));
+        sel_rect[0] = x0; sel_rect[1] = y0; sel_rect[2] = x1; sel_rect[3] = y1;
     }
 
     ui_components_box_draw(x0, y0, x1, y1, NSO_COL_CARD);
@@ -143,17 +149,13 @@ static int nso_visible_last_row(const grid_nso_ctx_t *g) {
     return r - 1;
 }
 
-bool grid_nso_draw (grid_nso_ctx_t *g, surface_t *d) {
-    if (g->count == 0) return false;   /* empty-grid greeting stays classic */
-
+void grid_nso_draw_scene (grid_nso_ctx_t *g) {
     if (g->count != last_count) {      /* grid rebuilt -> don't glide from stale offsets */
         last_count   = g->count;
         scroll_valid = false;
     }
     pulse_counter += NSO_PULSE_STEP;
     if (pulse_counter > 2.0f * 3.14159265f) pulse_counter -= 2.0f * 3.14159265f;
-
-    rdpq_attach(d, NULL);
 
     ui_components_box_draw(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, NSO_COL_BG);
 
@@ -225,15 +227,21 @@ bool grid_nso_draw (grid_nso_ctx_t *g, surface_t *d) {
     }
     rdpq_set_scissor(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT);
 
-    /* Same control affordances as classic */
-    bool az = g->menu->settings.always_sort_az;
-    ui_components_actions_bar_buttons_draw(
-        "A: Inspect",
-        az ? NULL : "B: Move (hold)",
-        "S: Launch",
-        az ? "C: A-Z" : "C: Page",
-        "R: Menu");
+    /* Popup/panel open: dim the shelf behind it, NSO-style */
+    if (g->dim) {
+        nso_shade_rect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, NSO_DIM_ALPHA);
+    }
 
-    rdpq_detach_show();
-    return true;
+    /* Launch: black quad zooms out from the selected card to fullscreen while
+       fading in — n64menu's gametitle_fade, eased with the NSO open curve. */
+    if (g->launch_t >= 0.0f) {
+        float t = g->launch_t > 1.0f ? 1.0f : g->launch_t;
+        float e = EASE_NSO_OPEN(t);
+        if (e > 1.0f) e = 1.0f;
+        float x0 = easing_lerp(e, sel_rect[0], 0.0f);
+        float y0 = easing_lerp(e, sel_rect[1], 0.0f);
+        float x1 = easing_lerp(e, sel_rect[2], (float)DISPLAY_WIDTH);
+        float y1 = easing_lerp(e, sel_rect[3], (float)DISPLAY_HEIGHT);
+        nso_shade_rect(x0, y0, x1, y1, (uint8_t)(255.0f * t));
+    }
 }

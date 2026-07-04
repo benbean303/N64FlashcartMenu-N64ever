@@ -33,16 +33,16 @@ typedef struct {
     const int *fav_indices;       /**< gi -> bookkeeping slot */
     component_boxart_t *const *boxart;   /**< boxart cache, indexed by bookkeeping slot */
     float sel_anim;               /**< selection-grow progress 0..1 */
+    bool dim;                     /**< a popup/panel is open: dim the grid behind it */
+    float launch_t;               /**< zoom-to-black launch progress 0..1, or <0 = inactive */
     void (*name_of)(int gi, char *out, int out_size);   /**< display name of a favorite */
 } grid_nso_ctx_t;
 
 /**
- * @brief Render one Switch-style grid frame.
- *
- * Called with no rdpq surface attached; when it handles the frame it owns the
- * full attach/draw/detach cycle. Returns false to fall through to the classic
- * renderer.
+ * @brief Draw the Switch-style grid scene (backdrop, header, cards, dim and
+ * launch overlays). The caller owns the rdpq attach/detach cycle and draws any
+ * popups and the actions bar after this.
  */
-bool grid_nso_draw (grid_nso_ctx_t *g, surface_t *d);
+void grid_nso_draw_scene (grid_nso_ctx_t *g);
 
 #endif

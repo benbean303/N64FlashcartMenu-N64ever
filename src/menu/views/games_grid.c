@@ -280,6 +280,7 @@ static void gm_gs_toggle_square(menu_t *menu, void *arg);
 static void gm_gs_toggle_tile(menu_t *menu, void *arg);
 static void gm_gs_set_region(menu_t *menu, void *arg);
 static void gm_hist_launch(menu_t *menu, void *arg);
+static void gm_inspect(menu_t *menu, void *arg);
 static void gm_open_history(menu_t *menu, void *arg);
 static void ss_activate(menu_t *menu);
 static void gm_show_metadata(menu_t *menu, void *arg);
@@ -368,6 +369,7 @@ static component_context_menu_t gm_pa_cm = { .list = {
 /* ROM-specific universal More menu */
 static component_context_menu_t gm_more_cm = { .list = {
     { .text = "Launch",           .action = gm_launch },
+    { .text = "Inspect",          .action = gm_inspect },
     { .text = gm_fav_lbl,         .action = gm_fav_toggle },
     { .text = "" },
     { .text = "Game Look",        .submenu = &gm_pa_cm },
@@ -2011,6 +2013,18 @@ static void gm_hist_launch(menu_t *menu, void *arg) {
 
 /* Open the History modal (Files-style popup). Closes the menu list but keeps the
    target so B reopens the More menu. */
+/* Switch style moves inspect off the A button (A = launch, like the NSO app),
+   so the More menu carries it instead. */
+static void gm_inspect(menu_t *menu, void *arg) {
+    (void)menu; (void)arg;
+    show_inspect           = true;
+    show_confirm_remove    = false;
+    desc_scroll            = 0;
+    grid_more_active       = false;
+    grid_more_from_inspect = false;
+    sound_play_effect(SFX_GRID_ENTER);
+}
+
 static void gm_open_history(menu_t *menu, void *arg) {
     (void)arg;
     gm_rebuild_history(menu);
@@ -2784,8 +2798,29 @@ static void gs_step(menu_t *menu, int chunk);
 static void gs_finish(menu_t *menu);
 static void gs_popup_draw(void);
 
+/* Switch-style launch: zoom-to-black frames remaining before the real launch
+   fires (-1 = inactive). Advanced in process(), drawn from the scene. */
+#define NSO_LAUNCH_FRAMES 15
+static int nso_launch_timer = -1;
+static bool nso_owns_frame(void);
+
 static void process(menu_t *menu) {
     compute_flow();
+
+    /* Switch-style launch transition in flight: block all input while the black
+       quad zooms out, then fire the real launch. A few extra frames hold on
+       full black so the cut to the loader doesn't flash. */
+    if (nso_launch_timer >= 0) {
+        nso_launch_timer++;
+        if (nso_launch_timer == NSO_LAUNCH_FRAMES + 4) {
+            /* Fire the launch but KEEP the timer running: the scene must hold
+               on full black until the loader view actually takes over (the
+               switch lands a frame or two after next_mode is set — resetting
+               here flashed the shelf back in between). init() resets it. */
+            launch_favorite(menu, fav_indices[sel_fav], true);
+        }
+        return;
+    }
 
     /* Inspect closed since last frame -> release its dedicated cover (reclaim memory). */
     if (!show_inspect && insp_boxart) {
@@ -3193,9 +3228,15 @@ static void process(menu_t *menu) {
     }
 
     /* -------- NORMAL NAVIGATION -------- */
-    if (menu->actions.settings) {
+    /* Switch style follows the NSO app: A launches directly (no inspect stop).
+       Inspect stays reachable from the R menu. */
+    if (menu->actions.settings || (nso_owns_frame() && menu->actions.enter)) {
         sound_play_effect(SFX_LAUNCH);
-        launch_favorite(menu, fav_indices[sel_fav], true);
+        if (nso_owns_frame()) {
+            nso_launch_timer = 0;   /* zoom-to-black first; launch fires when it lands */
+        } else {
+            launch_favorite(menu, fav_indices[sel_fav], true);
+        }
     } else if (menu->actions.enter) {
         show_inspect          = true;
         show_confirm_remove   = false;
@@ -3335,42 +3376,52 @@ static void nso_name_of(int gi, char *out, int out_size) {
     game_display_name(&fav_entry_cache[fav_indices[gi]], out, (size_t)out_size);
 }
 
-static void draw(menu_t *menu, surface_t *d) {
-    /* Switch-style render mode owns plain grid frames; overlays (screensaver,
-       splash, popups, panels, move mode, the empty-grid greeting) fall through
-       to classic, which draws the same tile layout under them. */
-    if (grid_nso && !ss_active && !splash_active && !gs_working &&
-        !show_history && !show_metadata && !grid_more_active &&
-        !show_inspect && !move_mode && fav_count > 0) {
-        compute_flow();
-        ensure_visible();
-        grid_nso_ctx_t ctx = {
-            .menu        = menu,
-            .count       = fav_count,
-            .sel         = sel_fav,
-            .scroll_row  = scroll_row,
-            .total_rows  = total_rows,
-            .row_of      = row_of,
-            .xof         = xof,
-            .wof         = wof,
-            .hof         = hof,
-            .row_h       = row_h,
-            .row_first   = row_first,
-            .fav_indices = fav_indices,
-            .boxart      = boxart_cache,
-            .sel_anim    = sel_enter_t,
-            .name_of     = nso_name_of,
-        };
-        if (grid_nso_draw(&ctx, d)) {
-            return;
-        }
-    }
+/* Snapshot the grid state for the Switch-style renderer. */
+static void nso_fill_ctx(menu_t *menu, grid_nso_ctx_t *ctx, bool dim) {
+    *ctx = (grid_nso_ctx_t){
+        .menu        = menu,
+        .count       = fav_count,
+        .sel         = sel_fav,
+        .scroll_row  = scroll_row,
+        .total_rows  = total_rows,
+        .row_of      = row_of,
+        .xof         = xof,
+        .wof         = wof,
+        .hof         = hof,
+        .row_h       = row_h,
+        .row_first   = row_first,
+        .fav_indices = fav_indices,
+        .boxart      = boxart_cache,
+        .sel_anim    = sel_enter_t,
+        .dim         = dim,
+        .launch_t    = (nso_launch_timer >= 0)
+                           ? (float)nso_launch_timer / NSO_LAUNCH_FRAMES : -1.0f,
+        .name_of     = nso_name_of,
+    };
+}
 
+/* Whether the Switch-style renderer owns the grid scene this frame. Full-screen
+   takeovers (screensaver, boot splash, greeting import) and move mode (whose
+   drag feedback lives in the classic tile pass) stay classic. */
+static bool nso_owns_frame(void) {
+    return grid_nso && !ss_active && !splash_active && !gs_working &&
+           !move_mode && fav_count > 0;
+}
+
+static void draw(menu_t *menu, surface_t *d) {
     rdpq_attach(d, NULL);
-    ui_components_background_draw();
 
     compute_flow();
     ensure_visible();
+
+    if (nso_owns_frame()) {
+        /* Popups and panels draw over a dimmed NSO shelf below — no theme flip. */
+        grid_nso_ctx_t ctx;
+        nso_fill_ctx(menu, &ctx,
+                     show_history || show_metadata || grid_more_active || show_inspect);
+        grid_nso_draw_scene(&ctx);
+    } else {
+    ui_components_background_draw();
 
     if (ss_active) {
         draw_screensaver(menu);
@@ -3479,6 +3530,7 @@ static void draw(menu_t *menu, surface_t *d) {
         }
         rdpq_set_scissor(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT);
     }
+    }   /* end classic scene branch */
 
     if (show_history) {
         draw_history_panel(menu);
@@ -3540,10 +3592,11 @@ static void draw(menu_t *menu, surface_t *d) {
         }
     } else {
         /* Standardized fixed slots: A inspect, B move, S launch, C page, R menu. In A-Z
-           mode C does letter jumps ("C: A-Z") and manual Move is disabled (B hidden). */
+           mode C does letter jumps ("C: A-Z") and manual Move is disabled (B hidden).
+           Switch style: A launches directly (inspect lives in the R menu). */
         bool az = menu->settings.always_sort_az;
         ui_components_actions_bar_buttons_draw(
-            "A: Inspect",
+            nso_owns_frame() ? "A: Launch" : "A: Inspect",
             az ? NULL : "B: Move (hold)",
             "S: Launch",
             az ? "C: A-Z" : "C: Page",
@@ -3609,6 +3662,16 @@ void view_games_grid_draw_background(menu_t *menu, surface_t *display) {
     (void)display;
     compute_flow();
     ensure_visible();
+
+    /* Switch-style: other views' popups (Settings, browser dialogs) sit on the
+       dimmed NSO shelf, same as the grid's own popups. */
+    if (nso_owns_frame()) {
+        grid_nso_ctx_t ctx;
+        nso_fill_ctx(menu, &ctx, true);
+        grid_nso_draw_scene(&ctx);
+        return;
+    }
+
     ui_components_background_draw();
 
     if (fav_count > 0) {
@@ -3782,6 +3845,7 @@ void view_games_grid_init(menu_t *menu) {
     b_held_frames        = 0;
     move_tick            = 0;
     move_r_held          = 0;
+    nso_launch_timer     = -1;
     grid_sq              = menu->settings.grid_square_tiles;
     grid_large           = menu->settings.grid_large_tiles;
     grid_nso             = (menu->settings.grid_render_mode == GRID_RENDER_SWITCH);
