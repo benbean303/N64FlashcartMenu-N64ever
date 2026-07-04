@@ -1,0 +1,48 @@
+/**
+ * @file games_grid_nso.h
+ * @brief Switch-style (NSO) render mode for the favorites grid — internal to the grid view.
+ * @ingroup view
+ */
+
+#ifndef VIEW_GAMES_GRID_NSO_H__
+#define VIEW_GAMES_GRID_NSO_H__
+
+#include "../ui_components.h"
+#include "views.h"
+
+/**
+ * @brief Read-only snapshot of the grid view's state for one Switch-style frame.
+ *
+ * The grid view owns all layout and caches; this hands the renderer pointers to
+ * them so the Switch-style code can live in its own file without widening the
+ * grid's statics into globals. Layout arrays are indexed by favorite order (gi),
+ * the boxart cache by bookkeeping slot (fav_indices[gi]).
+ */
+typedef struct {
+    menu_t *menu;
+    int count;                    /**< number of favorites in the grid */
+    int sel;                      /**< selected favorite (gi) */
+    int scroll_row;               /**< first visible flow row */
+    int total_rows;
+    const int *row_of;            /**< flow row of each favorite */
+    const int *xof;               /**< tile x position */
+    const int *wof;               /**< tile width */
+    const int *hof;               /**< tile height */
+    const int *row_h;             /**< height of each flow row */
+    const int *row_first;         /**< first favorite of each row */
+    const int *fav_indices;       /**< gi -> bookkeeping slot */
+    component_boxart_t *const *boxart;   /**< boxart cache, indexed by bookkeeping slot */
+    float sel_anim;               /**< selection-grow progress 0..1 */
+    void (*name_of)(int gi, char *out, int out_size);   /**< display name of a favorite */
+} grid_nso_ctx_t;
+
+/**
+ * @brief Render one Switch-style grid frame.
+ *
+ * Called with no rdpq surface attached; when it handles the frame it owns the
+ * full attach/draw/detach cycle. Returns false to fall through to the classic
+ * renderer.
+ */
+bool grid_nso_draw (grid_nso_ctx_t *g, surface_t *d);
+
+#endif

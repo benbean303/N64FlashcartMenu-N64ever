@@ -40,6 +40,7 @@ static char lbl_save_files[22];
 static char lbl_cheat_files[22];
 static char lbl_pal60[20];
 static char lbl_font[20];
+static char lbl_grid_style[24];
 static char lbl_screensaver[28];
 static char lbl_ss_fav[36];
 static char lbl_ss_timer[30];
@@ -63,6 +64,8 @@ static void update_settings_labels(menu_t *menu) {
     snprintf(lbl_cheat_files, sizeof(lbl_cheat_files), "Show Cheat Files: %s", on_off(menu->settings.show_cheat_files));
     snprintf(lbl_pal60,       sizeof(lbl_pal60),       "PAL60 Mode: %s",       on_off(menu->settings.pal60_enabled));
     snprintf(lbl_font,        sizeof(lbl_font),        "Font: %s",            menu->settings.use_legacy_font ? "Classic" : "Pixel");
+    snprintf(lbl_grid_style,  sizeof(lbl_grid_style),  "Grid Style: %s",
+             menu->settings.grid_render_mode == GRID_RENDER_SWITCH ? "Switch" : "Classic");
     snprintf(lbl_screensaver, sizeof(lbl_screensaver), "Screensaver: %s",     screensaver_name(menu->settings.screensaver_mode));
     snprintf(lbl_ss_fav,      sizeof(lbl_ss_fav),      "Favorite Screensaver: %s", on_off(menu->settings.screensaver_favorites_only));
     snprintf(lbl_ss_timer,    sizeof(lbl_ss_timer),    "Screensaver Timer: %s", fmt_ss_timer(menu->settings.screensaver_timeout_sec));
@@ -132,6 +135,15 @@ static void toggle_font(menu_t *menu, void *arg) {
        toggling the font). The grid isn't visible from Settings and reloads covers on return. */
     view_grid_release_boxart();
     fonts_reload(menu->settings.use_legacy_font);   /* apply live */
+    update_settings_labels(menu);
+}
+static void cycle_grid_style(menu_t *menu, void *arg) {
+    (void)arg;
+    settings_action_fired = true;
+    int m = (int)menu->settings.grid_render_mode + 1;
+    if (m >= GRID_RENDER_COUNT) m = GRID_RENDER_CLASSIC;
+    menu->settings.grid_render_mode = (grid_render_mode_t)m;
+    settings_save(&menu->settings);
     update_settings_labels(menu);
 }
 static void cycle_screensaver(menu_t *menu, void *arg) {
@@ -295,6 +307,7 @@ static component_context_menu_t options_context_menu = { .list = {
     { .text = lbl_cheat_files, .action = toggle_cheat_files },
     { .text = lbl_pal60,       .action = toggle_pal60       },
     { .text = lbl_font,        .action = toggle_font        },
+    { .text = lbl_grid_style,  .action = cycle_grid_style   },
     { .text = lbl_screensaver, .action = cycle_screensaver  },
     { .text = lbl_ss_fav,      .action = toggle_ss_fav      },
     { .text = lbl_ss_timer,    .action = cycle_ss_timer     },

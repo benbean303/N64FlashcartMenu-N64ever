@@ -16,6 +16,7 @@
 #include "../ui_components/constants.h"
 #include "utils/fs.h"
 #include "views.h"
+#include "games_grid_nso.h"
 
 /* ---------- Grid area (frameless, tab-less: fills the whole visible area) ---------- */
 #define GRID_X0             (VISIBLE_AREA_X0)
@@ -35,6 +36,11 @@
 #define LAND_H              74
 #define PORT_W              80      /* Japanese vertical cover cell (taller, narrower) */
 #define PORT_H              112
+
+/* Switch-style mode: uniform wide cards at the NSO 256:179 card aspect. Big and
+   few — 3 per row, 2 rows visible — so the mode reads as card-shelf, not tile-wall. */
+#define NSO_CARD_W          180
+#define NSO_CARD_H          126
 
 /* ---------- Inspect popup ---------- */
 /* 2+2 inspect layout: smaller frame; top band = art | description (with a
@@ -125,6 +131,7 @@ static uint8_t inspect_hue   = 0;    /* rainbow colour rotation */
 static uint8_t inspect_pulse = 0;    /* brightness breathing */
 
 static bool         grid_sq             = false;
+static bool         grid_nso            = false;  /* Switch-style render mode active */
 static bool         grid_large          = false;  /* Tile size: false=Small (default), true=Large */
 static int          inspect_fav_i_cached = -1;
 static rom_custom_t inspect_custom;
@@ -494,10 +501,18 @@ static void compute_flow(void) {
 
     /* Pass 1: assign tiles to rows, left-aligned */
     for (int gi = 0; gi < fav_count; gi++) {
-        bool port = fav_is_portrait(gi);
-        int w = grid_sq ? LAND_W : (port ? PORT_W : LAND_W);
-        int h = grid_sq ? LAND_W : (port ? PORT_H : LAND_H);
-        if (grid_large) { w = w * 13 / 10; h = h * 13 / 10; }   /* Large tiles: ~30% bigger -> ~one less row */
+        int w, h;
+        if (grid_nso) {
+            /* Switch-style: every card the same wide shape, regardless of cover
+               orientation (art letterboxes onto the card in the renderer). */
+            w = NSO_CARD_W;
+            h = NSO_CARD_H;
+        } else {
+            bool port = fav_is_portrait(gi);
+            w = grid_sq ? LAND_W : (port ? PORT_W : LAND_W);
+            h = grid_sq ? LAND_W : (port ? PORT_H : LAND_H);
+            if (grid_large) { w = w * 13 / 10; h = h * 13 / 10; }   /* Large tiles: ~30% bigger -> ~one less row */
+        }
         if (x + w > right && x > left) { row++; x = left; rh = 0; }
         if (x == left) row_first[row] = gi;
         row_of[gi] = row; xof[gi] = x; wof[gi] = w; hof[gi] = h;
@@ -3314,7 +3329,43 @@ void view_grid_screensaver_begin (menu_t *menu) { if (!ss_active) ss_activate(me
 void view_grid_screensaver_frame (menu_t *menu) { if (ss_active) { ss_step(menu); draw_screensaver(menu); } }
 void view_grid_screensaver_end   (menu_t *menu) { if (ss_active) ss_deactivate(); }
 
+/* Display name accessor handed to the Switch-style renderer (it can't reach the
+   grid's static caches directly). */
+static void nso_name_of(int gi, char *out, int out_size) {
+    game_display_name(&fav_entry_cache[fav_indices[gi]], out, (size_t)out_size);
+}
+
 static void draw(menu_t *menu, surface_t *d) {
+    /* Switch-style render mode owns plain grid frames; overlays (screensaver,
+       splash, popups, panels, move mode, the empty-grid greeting) fall through
+       to classic, which draws the same tile layout under them. */
+    if (grid_nso && !ss_active && !splash_active && !gs_working &&
+        !show_history && !show_metadata && !grid_more_active &&
+        !show_inspect && !move_mode && fav_count > 0) {
+        compute_flow();
+        ensure_visible();
+        grid_nso_ctx_t ctx = {
+            .menu        = menu,
+            .count       = fav_count,
+            .sel         = sel_fav,
+            .scroll_row  = scroll_row,
+            .total_rows  = total_rows,
+            .row_of      = row_of,
+            .xof         = xof,
+            .wof         = wof,
+            .hof         = hof,
+            .row_h       = row_h,
+            .row_first   = row_first,
+            .fav_indices = fav_indices,
+            .boxart      = boxart_cache,
+            .sel_anim    = sel_enter_t,
+            .name_of     = nso_name_of,
+        };
+        if (grid_nso_draw(&ctx, d)) {
+            return;
+        }
+    }
+
     rdpq_attach(d, NULL);
     ui_components_background_draw();
 
@@ -3733,6 +3784,7 @@ void view_games_grid_init(menu_t *menu) {
     move_r_held          = 0;
     grid_sq              = menu->settings.grid_square_tiles;
     grid_large           = menu->settings.grid_large_tiles;
+    grid_nso             = (menu->settings.grid_render_mode == GRID_RENDER_SWITCH);
     gv_is_box            = is_box_view(menu->settings.image_view_grid);
     inspect_fav_i_cached = -1;
     if (inspect_logo) { sprite_free(inspect_logo); inspect_logo = NULL; }
@@ -3860,6 +3912,8 @@ void view_games_grid_init(menu_t *menu) {
 }
 
 void view_games_grid_display(menu_t *menu, surface_t *display) {
+    /* compute_flow reads this every frame, so a settings toggle re-flows live */
+    grid_nso = (menu->settings.grid_render_mode == GRID_RENDER_SWITCH);
     process(menu);
     /* Render runs at 60fps for smooth motion, but the integer hue counters can't be halved
        cleanly, so advance them only every OTHER frame -> same cycle speed as the old 30fps. */

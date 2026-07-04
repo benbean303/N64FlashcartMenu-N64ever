@@ -21,6 +21,13 @@ typedef enum {
     GRID_IMAGE_COUNT      = 6, /**< Number of view types */
 } grid_image_view_t;
 
+/** @brief Favorites grid render mode. */
+typedef enum {
+    GRID_RENDER_CLASSIC = 0, /**< Masonry flow layout (default) */
+    GRID_RENDER_SWITCH  = 1, /**< Switch-style wide cards */
+    GRID_RENDER_COUNT   = 2, /**< Number of render modes */
+} grid_render_mode_t;
+
 /** @brief Idle screensaver on the games grid (random-art marquee). */
 typedef enum {
     SCREENSAVER_OFF   = 0, /**< Never engage a screensaver */
@@ -86,6 +93,9 @@ typedef struct {
 
     /** @brief Larger grid tiles (bigger covers, ~one less row). Off = Small (default). */
     bool grid_large_tiles;
+
+    /** @brief Favorites grid render mode (Classic masonry / Switch-style cards). */
+    grid_render_mode_t grid_render_mode;
 
     /** @brief Show background image as a splash screen on boot until grid boxart loads */
     bool splash_enabled;
