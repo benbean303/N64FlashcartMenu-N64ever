@@ -5,6 +5,7 @@
 #include "../sound.h"
 #include "../ui_components/constants.h"
 #include "boot/boot.h"
+#include "games_grid_nso.h"
 #include "utils/fs.h"
 #include "views.h"
 #include <string.h>
@@ -493,12 +494,20 @@ static void draw_progress (float progress) {
 
     if (d) {
         rdpq_attach(d, NULL);
+        if (load_menu_ptr &&
+            load_menu_ptr->settings.grid_render_mode == GRID_RENDER_SWITCH &&
+            load_menu_ptr->load.from_grid) {
+            /* Switch style: black screen + 12-dot spinner bottom-right (the
+               zoom-to-black already landed, so this continues seamlessly) */
+            grid_nso_spinner_frame();
+        } else {
         if (load_menu_ptr && load_menu_ptr->load.from_grid) {
             view_games_grid_draw_background(load_menu_ptr, d);
         } else {
             ui_components_background_draw();
         }
         draw_load_content(progress);
+        }
         rdpq_detach_show();
     }
 }

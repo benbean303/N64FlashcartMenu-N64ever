@@ -105,7 +105,8 @@ IMAGES = \
 	splash.png \
 	placeholder-cart.png \
 	placeholder-disc.png \
-	credits_logo.png
+	credits_logo.png \
+	nso_dot.png
 
 SOUNDS = \
 	cursorsound.wav \

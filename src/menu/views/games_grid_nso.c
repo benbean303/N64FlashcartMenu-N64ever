@@ -257,6 +257,46 @@ static void nso_card(const grid_nso_ctx_t *g, int gi, int cx, int cy, int cw, in
     }
 }
 
+/* ---- ROM-load spinner: n64menu's 12-dot circle, bottom-right on black ---- */
+static sprite_t *spin_dot = NULL;
+static float     spin_counter = 0.0f;
+static int       spin_fade_counter = 0;
+
+void grid_nso_spinner_frame (void) {
+    ui_components_box_draw(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, RGBA32(0, 0, 0, 0xFF));
+
+    if (!spin_dot) spin_dot = sprite_load("rom:/nso_dot.sprite");
+    if (!spin_dot) return;
+
+    /* n64menu: spinner appears after 10 frames, fades in over the next 30 */
+    spin_fade_counter++;
+    if (spin_fade_counter < 10) return;
+    float alpha = (spin_fade_counter - 10) / 30.0f;
+    if (alpha > 1.0f) alpha = 1.0f;
+
+    float cx = DISPLAY_WIDTH - 55.0f, cy = DISPLAY_HEIGHT - 48.0f, radius = 20.0f;
+    float dot_size = (11.0f * 0.5f) * 0.4f;
+
+    rdpq_mode_push();
+        rdpq_set_mode_standard();
+        rdpq_set_prim_color(RGBA32(255, 255, 255, (uint8_t)(alpha * 255.0f)));
+        rdpq_mode_combiner(RDPQ_COMBINER1((0,0,0,PRIM), (TEX0,0,PRIM,0)));
+        rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+        for (int a = 11; a >= 0; a--) {
+            /* trailing dots shrink: the "chase" highlight cycles the ring */
+            float sz = (12.0f - fmodf(spin_counter + a, 12.0f)) - 9.0f;
+            if (sz < 0.0f) sz = 0.0f;
+            float scaled = 0.4f + (sz / 3.0f) * 0.6f;
+            float ang = (a / 12.0f) * 2.0f * 3.14159265f;
+            rdpq_sprite_blit(spin_dot,
+                             cx + sinf(ang) * radius - dot_size * scaled,
+                             cy + cosf(ang) * radius - dot_size * scaled,
+                             &(rdpq_blitparms_t){ .scale_x = scaled, .scale_y = scaled });
+        }
+    rdpq_mode_pop();
+    spin_counter += 0.25f;
+}
+
 /* Absolute Y (px from the top of the flow) of a row's first pixel. */
 static int nso_row_abs_y(const grid_nso_ctx_t *g, int row) {
     int y = 0;
@@ -280,11 +320,18 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g) {
     ui_components_box_draw(0, 0, NSO_SIDEBAR_W, DISPLAY_HEIGHT, NSO_COL_SIDEBAR);
 
     /* ---- Smooth scrolling ----
-       The grid view still snaps scroll_row (shared with classic navigation);
-       here we turn that into a target offset and glide toward it, drawing any
-       row that intersects the tile area on the way. Rows are top-aligned at
-       the region edge, exactly like n64menu. */
-    float target_off = (float)(nso_row_abs_y(g, g->scroll_row) - NSO_TILE_TOP);
+       n64menu centers the SELECTED card's midpoint in the region (clamped to
+       the flow's ends); we glide toward that with its 40%-per-frame ease,
+       drawing any row that intersects the tile area on the way. */
+    int view_h  = NSO_Y1 - NSO_TILE_TOP;
+    int total_h = nso_row_abs_y(g, g->total_rows);
+    int selr    = (g->sel >= 0 && g->sel < g->count) ? g->row_of[g->sel] : 0;
+    float target_off = (float)(nso_row_abs_y(g, selr) + g->row_h[selr] / 2 - view_h / 2);
+    float max_off = (float)(total_h - view_h);
+    if (max_off < 0.0f) max_off = 0.0f;
+    if (target_off < 0.0f) target_off = 0.0f;
+    if (target_off > max_off) target_off = max_off;
+    target_off -= (float)NSO_TILE_TOP;   /* rows draw at NSO_TILE_TOP + absY - off */
     if (!scroll_valid) {
         scroll_off   = target_off;
         scroll_valid = true;

@@ -62,6 +62,13 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g);
  */
 void grid_nso_intro_preload (const char *storage_prefix);
 
+/**
+ * @brief Draw one Switch-style ROM-load frame: black screen with the 12-dot
+ * spinner bottom-right (n64menu's spinner, fade-in after 10 frames). Called
+ * from the load view's progress callback; owns nothing — caller attaches.
+ */
+void grid_nso_spinner_frame (void);
+
 /** @brief True while the boot opening sequence (fade/logo/slide) is playing. */
 bool grid_nso_intro_active (void);
 
