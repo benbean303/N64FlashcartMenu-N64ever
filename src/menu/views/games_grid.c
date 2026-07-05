@@ -2842,6 +2842,15 @@ static void process(menu_t *menu) {
     /* Switch-style launch transition in flight: block all input while the black
        quad zooms out, then fire the real launch. A few extra frames hold on
        full black so the cut to the loader doesn't flash. */
+    /* Opening sequence: block navigation, any face button skips */
+    if (nso_owns_frame() && grid_nso_intro_active()) {
+        if (menu->actions.enter || menu->actions.back || menu->actions.settings ||
+            menu->actions.options) {
+            grid_nso_intro_skip();
+        }
+        return;
+    }
+
     if (nso_launch_timer >= 0) {
         /* cap: the scene only needs "past the end"; don't count toward overflow */
         if (nso_launch_timer <= NSO_LAUNCH_FRAMES + 4) nso_launch_timer++;
@@ -3892,7 +3901,10 @@ void view_games_grid_init(menu_t *menu) {
     inspect_fav_i_cached = -1;
     if (inspect_logo) { sprite_free(inspect_logo); inspect_logo = NULL; }
     inspect_logo_fav     = -1;
-    splash_active        = menu->settings.splash_enabled && !is_reopen && !splash_shown;
+    /* Switch style: the NSO opening sequence IS the boot presentation — the
+       classic splash overlay would draw grid frames before the intro's first
+       frame (games flashing before the logo). */
+    splash_active        = menu->settings.splash_enabled && !is_reopen && !splash_shown && !grid_nso;
 
     /* Importing /Favorites used to run here on EVERY boot -- an O(files x list) scan that
        was the ~33 s grid-side boot cost. It's now opt-in from the empty greeting (press R
@@ -4042,5 +4054,9 @@ void view_games_grid_display(menu_t *menu, surface_t *display) {
     if (sel_enter_t > 1.0f) sel_enter_t = 1.0f;
 
     draw(menu, display);
-    maybe_background_load(menu);
+    /* Defer cover decodes while the intro is animating (fade/swipe) — a per-frame
+       SD read drops frames mid-animation. The static logo hold loads as normal. */
+    if (!(nso_owns_frame() && grid_nso_intro_anim_busy())) {
+        maybe_background_load(menu);
+    }
 }

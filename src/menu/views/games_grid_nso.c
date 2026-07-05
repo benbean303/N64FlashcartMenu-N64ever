@@ -1,12 +1,23 @@
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <libdragon.h>
 
 #include "../fonts.h"
+#include "../png_decoder.h"
+#include "../sound.h"
 #include "../ui_components/constants.h"
 #include "../ui_components/easing.h"
 #include "games_grid_nso.h"
+
+/* Opening sequence, n64menu's exact timing: 60-frame fade-in over the logo,
+   120-frame logo hold (sound cue 10 frames before the end), 20-frame slide-out
+   revealing the shelf. Plays once per power-on, any button skips. */
+#define NSO_INTRO_FADE      30   /* the real app's fade is snappy (~0.5s) */
+#define NSO_INTRO_HOLD      120
+#define NSO_INTRO_OUT       20
+#define NSO_INTRO_END       (NSO_INTRO_FADE + NSO_INTRO_HOLD + NSO_INTRO_OUT)
 
 /* Grid area — n64menu's exact region (see games_grid_nso.h) */
 #define NSO_X0              NSO_REGION_X0
@@ -32,6 +43,7 @@
 #define NSO_COL_BG          RGBA32(0x2D, 0x2D, 0x2D, 0xFF)
 #define NSO_COL_CARD        RGBA32(0x1A, 0x1A, 0x1A, 0xFF)
 #define NSO_COL_SIDEBAR     RGBA32(0xFF, 0x00, 0x00, 0xFF)
+#define NSO_COL_INTRO       RGBA32(0xE6, 0x00, 0x12, 0xFF)   /* Nintendo red splash */
 
 /* ---- per-frame animation state (reset when the favorites set changes) ---- */
 static float pulse_counter = 0.0f;
@@ -42,6 +54,111 @@ static float dim_level     = 0.0f;   /* eased popup dim 0..1 */
 
 /* Selected card rect as last drawn — the launch zoom animates out from it */
 static float sel_rect[4]   = { 288.0f, 216.0f, 352.0f, 264.0f };
+
+/* ---- opening sequence state (persists per power-on) ---- */
+static int        intro_timer = 0;     /* frames elapsed; >= NSO_INTRO_END = done */
+static bool       intro_sound_played = false;
+static sprite_t  *intro_logo = NULL;
+static surface_t *intro_image = NULL;  /* custom sd intro.png (fullscreen), or NULL */
+static bool       intro_image_done = false;
+
+static void intro_png_cb (png_err_t err, surface_t *img, void *data) {
+    (void)data;
+    intro_image = (err == PNG_OK) ? img : NULL;
+    intro_image_done = true;
+}
+
+void grid_nso_intro_preload (const char *storage_prefix) {
+    char png_path[280];
+    snprintf(png_path, sizeof(png_path), "%smenu/n64ever/intro.png", storage_prefix);
+    intro_image_done = false;
+    if (png_decoder_start(png_path, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                          intro_png_cb, NULL) != PNG_OK) {
+        return;   /* no file / decoder unavailable -> red + logo fallback */
+    }
+    while (!intro_image_done) {
+        png_decoder_poll();
+    }
+}
+
+static void nso_shade_rect(float x0, float y0, float x1, float y1, uint8_t alpha);
+
+bool grid_nso_intro_active (void) {
+    return intro_timer < NSO_INTRO_END;
+}
+
+void grid_nso_intro_skip (void) {
+    intro_timer = NSO_INTRO_END;
+}
+
+bool grid_nso_intro_anim_busy (void) {
+    /* Fade and swipe are animated — SD cover decodes stutter them. The static
+       logo hold is where cover loading is welcome. */
+    if (intro_timer >= NSO_INTRO_END) return false;
+    return (intro_timer < NSO_INTRO_FADE) ||
+           (intro_timer > NSO_INTRO_FADE + NSO_INTRO_HOLD);
+}
+
+static void intro_logo_draw (int off) {
+    ui_components_box_draw(off, 0, off + DISPLAY_WIDTH, DISPLAY_HEIGHT, NSO_COL_INTRO);
+    if (intro_image) {
+        /* Custom fullscreen splash from SD, centered (red shows behind if smaller) */
+        rdpq_mode_push();
+            rdpq_set_mode_standard();
+            rdpq_tex_blit(intro_image,
+                          off + (DISPLAY_WIDTH - intro_image->width) / 2,
+                          (DISPLAY_HEIGHT - intro_image->height) / 2, NULL);
+        rdpq_mode_pop();
+        return;
+    }
+    if (intro_logo) {
+        rdpq_mode_push();
+            rdpq_set_mode_standard();
+            rdpq_mode_alphacompare(1);
+            rdpq_sprite_blit(intro_logo,
+                             off + (DISPLAY_WIDTH - intro_logo->width) / 2,
+                             (DISPLAY_HEIGHT - intro_logo->height) / 2, NULL);
+        rdpq_mode_pop();
+    }
+}
+
+/* Advance the opening; during fade/hold draws the logo screen and returns true
+   (the caller skips the shelf). During slide-out returns false — the shelf
+   draws normally and intro_frame_end() overlays the departing panel. */
+static bool intro_frame_begin (void) {
+    if (intro_timer >= NSO_INTRO_END) {
+        if (intro_logo)  { sprite_free(intro_logo); intro_logo = NULL; }
+        if (intro_image) { surface_free(intro_image); free(intro_image); intro_image = NULL; }
+        return false;
+    }
+    if (!intro_logo && !intro_image) intro_logo = sprite_load("rom:/credits_logo.sprite");
+
+    intro_timer++;
+    if (!intro_sound_played) {
+        /* Jingle fires WITH the fade-in, not at the end of the hold */
+        intro_sound_played = true;
+        sound_play_effect(SFX_INTRO);
+    }
+
+    if (intro_timer > NSO_INTRO_FADE + NSO_INTRO_HOLD) {
+        return false;   /* slide-out: shelf visible behind the departing panel */
+    }
+
+    intro_logo_draw(0);
+    if (intro_timer < NSO_INTRO_FADE) {
+        float fade = 1.0f - (float)intro_timer / NSO_INTRO_FADE;
+        nso_shade_rect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, (uint8_t)(255.0f * fade));
+    }
+    return true;
+}
+
+/* Slide-out overlay: the logo panel departs to the LEFT over the shelf
+   (the NSO app swipes left; n64menu went right). */
+static void intro_frame_end (void) {
+    if (intro_timer >= NSO_INTRO_END || intro_timer <= NSO_INTRO_FADE + NSO_INTRO_HOLD) return;
+    float t = (float)(intro_timer - NSO_INTRO_FADE - NSO_INTRO_HOLD) / NSO_INTRO_OUT;
+    intro_logo_draw(-(int)(t * DISPLAY_WIDTH));
+}
 
 /* Translucent black rectangle (box_draw is fill-mode only, which ignores alpha) */
 static void nso_shade_rect(float x0, float y0, float x1, float y1, uint8_t alpha) {
@@ -148,6 +265,8 @@ static int nso_row_abs_y(const grid_nso_ctx_t *g, int row) {
 }
 
 void grid_nso_draw_scene (grid_nso_ctx_t *g) {
+    if (intro_frame_begin()) return;   /* opening fade/hold: logo screen only */
+
     if (g->count != last_count) {      /* grid rebuilt -> don't glide from stale offsets */
         last_count   = g->count;
         scroll_valid = false;
@@ -226,4 +345,7 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g) {
         float y1 = easing_lerp(e, sel_rect[3], (float)DISPLAY_HEIGHT);
         nso_shade_rect(x0, y0, x1, y1, (uint8_t)(255.0f * t));
     }
+
+    /* Opening slide-out: the logo panel departs over the finished shelf */
+    intro_frame_end();
 }

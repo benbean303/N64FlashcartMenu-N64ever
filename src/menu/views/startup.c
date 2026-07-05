@@ -7,7 +7,10 @@ static void draw (menu_t *menu, surface_t *d) {
        so there's no splash -> black -> grid flash between menu_init's early splash
        and the grid's own splash. */
     rdpq_attach(d, NULL);
-    if (menu->settings.splash_enabled) {
+    if (menu->settings.grid_render_mode == GRID_RENDER_SWITCH) {
+        /* Switch style boots black -> grid opening sequence (see menu_init) */
+        ui_components_box_draw(0, 0, 640, 480, RGBA32(0, 0, 0, 0xFF));
+    } else if (menu->settings.splash_enabled) {
         ui_components_background_draw_splash(menu->settings.custom_splash_enabled);
     } else {
         ui_components_background_draw();   /* match menu_init: no flash when Boot Splash is off */

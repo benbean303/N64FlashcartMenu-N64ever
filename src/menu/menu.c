@@ -24,6 +24,7 @@
 #include "sound.h"
 #include "usb_comm.h"
 #include "utils/fs.h"
+#include "views/games_grid_nso.h"
 #include "views/views.h"
 
 #define MENU_DIRECTORY              "/menu"
@@ -207,12 +208,22 @@ static void menu_init (boot_params_t *boot_params) {
        happened on a black screen before the display was even initialised. */
     surface_t *splash_surface = display_get();
     rdpq_attach(splash_surface, NULL);
-    if (menu->settings.splash_enabled) {
+    if (menu->settings.grid_render_mode == GRID_RENDER_SWITCH) {
+        /* Switch style: hold black until the grid's opening sequence fades in —
+           no branded background frame before it. */
+        ui_components_box_draw(0, 0, 640, 480, RGBA32(0, 0, 0, 0xFF));
+    } else if (menu->settings.splash_enabled) {
         ui_components_background_draw_splash(menu->settings.custom_splash_enabled);
     } else {
         ui_components_background_draw();   /* Boot Splash off -> plain background, no brief flash */
     }
     rdpq_detach_show();
+    /* Switch style: decode the optional custom intro image NOW, behind the black
+       frame — the PNG decoder is single-slot and the grid's cover loads own it
+       once the shelf starts. */
+    if (menu->settings.grid_render_mode == GRID_RENDER_SWITCH) {
+        grid_nso_intro_preload(menu->storage_prefix);
+    }
     bt_splash = get_ticks_ms();
 
     /* Migrate reset: wipe favorites + history once so migrating users land on the empty-grid

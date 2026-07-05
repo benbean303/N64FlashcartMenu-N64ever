@@ -19,6 +19,8 @@
 
 static wav64_t sfx_cursor, sfx_error, sfx_enter, sfx_exit, sfx_setting;
 static wav64_t sfx_grid_move, sfx_grid_enter, sfx_grid_back, sfx_launch;
+static wav64_t sfx_intro;              /* Switch intro jingle -- SD only, optional */
+static bool    sfx_intro_loaded = false;
 
 static bool sound_initialized = false;
 static bool sfx_enabled       = false;
@@ -100,6 +102,9 @@ void sound_init_grid_sfx(const char *storage_prefix) {
     if (file_exists(p)) { wav64_close(&sfx_grid_back);  wav64_open(&sfx_grid_back,  p); }
     snprintf(p, sizeof(p), "%s/" SOUNDS_SD_DIRECTORY "/launch.wav64",     storage_prefix);
     if (file_exists(p)) { wav64_close(&sfx_launch);     wav64_open(&sfx_launch,     p); }
+    /* Intro jingle has no baked fallback -- silence unless the user supplies it */
+    snprintf(p, sizeof(p), "%s/" SOUNDS_SD_DIRECTORY "/intro.wav64",      storage_prefix);
+    if (file_exists(p)) { wav64_open(&sfx_intro, p); sfx_intro_loaded = true; }
 
     sfx_grid_loaded = true;
 }
@@ -115,6 +120,10 @@ static void sound_deinit_grid_sfx(void) {
         wav64_close(&sfx_grid_back);
         wav64_close(&sfx_launch);
         sfx_grid_loaded = false;
+    }
+    if (sfx_intro_loaded) {
+        wav64_close(&sfx_intro);
+        sfx_intro_loaded = false;
     }
 }
 
@@ -161,6 +170,9 @@ void sound_play_effect(sound_effect_t sfx) {
                 break;
             case SFX_LAUNCH:
                 if (sfx_grid_loaded) wav64_play(&sfx_launch, SOUND_SFX_CHANNEL);
+                break;
+            case SFX_INTRO:
+                if (sfx_intro_loaded) wav64_play(&sfx_intro, SOUND_SFX_CHANNEL);
                 break;
             default:
                 break;

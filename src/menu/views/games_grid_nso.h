@@ -54,4 +54,22 @@ typedef struct {
  */
 void grid_nso_draw_scene (grid_nso_ctx_t *g);
 
+/**
+ * @brief Synchronously load the optional custom intro image
+ * (sd:/menu/n64ever/intro.png, up to 640x480). Called from menu_init while the
+ * screen is black, BEFORE the grid starts decoding covers — the PNG decoder is
+ * single-slot, so the intro must never race the box-art pipeline for it.
+ */
+void grid_nso_intro_preload (const char *storage_prefix);
+
+/** @brief True while the boot opening sequence (fade/logo/slide) is playing. */
+bool grid_nso_intro_active (void);
+
+/** @brief True during the intro's ANIMATED phases (fade/swipe) — defer SD cover
+ *  decodes then so the animation doesn't stutter; load during the static hold. */
+bool grid_nso_intro_anim_busy (void);
+
+/** @brief Skip the rest of the opening sequence (any button). */
+void grid_nso_intro_skip (void);
+
 #endif

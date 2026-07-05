@@ -29,6 +29,7 @@ typedef enum {
     SFX_GRID_ENTER,  /**< Open the grid inspect popup */
     SFX_GRID_BACK,   /**< Close the grid inspect popup */
     SFX_LAUNCH,      /**< Launch a game */
+    SFX_INTRO,       /**< Switch-style intro jingle (SD-only: menu/n64ever/audio/intro.wav64) */
 } sound_effect_t;
 
 /**
