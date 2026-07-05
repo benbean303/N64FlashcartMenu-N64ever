@@ -37,10 +37,12 @@
 #define PORT_W              80      /* Japanese vertical cover cell (taller, narrower) */
 #define PORT_H              112
 
-/* Switch-style mode: uniform wide cards at the NSO 256:179 card aspect. Big and
-   few — 3 per row, 2 rows visible — so the mode reads as card-shelf, not tile-wall. */
-#define NSO_CARD_W          180
-#define NSO_CARD_H          126
+/* Switch-style mode: n64menu's card is 256x179 at scale 1.0; full rows of 4
+   scale to fit the 560px region (140x98), but rows with 1-2 games render at
+   FULL size — n64menu only shrinks rows with more than 2 cards. */
+#define NSO_CARD_FULL_W     256.0f
+#define NSO_CARD_FULL_H     179.0f
+#define NSO_ROW_MAX         4
 
 /* ---------- Inspect popup ---------- */
 /* 2+2 inspect layout: smaller frame; top band = art | description (with a
@@ -496,25 +498,42 @@ static bool fav_is_portrait(int gi) {
    wide, Japanese covers are narrow, so JP-heavy rows pack more across and any row
    that holds a vertical cover grows taller. */
 static void compute_flow(void) {
-    int left  = GRID_X0 + G_PADX;
-    int right = GRID_X1 - G_PADX;
+    /* Switch style uses n64menu's exact region (64px sidebar to x=624) */
+    int left  = grid_nso ? NSO_REGION_X0 : (GRID_X0 + G_PADX);
+    int right = grid_nso ? NSO_REGION_X1 : (GRID_X1 - G_PADX);
     int avail = right - left;
     int x = left, row = 0, rh = 0;
 
+    /* Switch-style: fixed rows of 4, packed edge to edge and left-aligned.
+       n64menu's rowScale: only rows with MORE than 2 cards shrink to fit the
+       region; 1-2 card rows stay at the full 256x179 card size. */
+    if (grid_nso) {
+        int gi = 0;
+        while (gi < fav_count) {
+            int n = fav_count - gi;
+            if (n > NSO_ROW_MAX) n = NSO_ROW_MAX;
+            float scale = (n > 2) ? (float)avail / (n * NSO_CARD_FULL_W) : 1.0f;
+            int w = (int)(NSO_CARD_FULL_W * scale + 0.5f);
+            int h = (int)(NSO_CARD_FULL_H * scale + 0.5f);
+            row_first[row] = gi;
+            int rx = left;
+            for (int k = 0; k < n; k++, gi++) {
+                row_of[gi] = row; xof[gi] = rx; wof[gi] = w; hof[gi] = h;
+                rx += w;
+            }
+            row_h[row] = h;
+            row++;
+        }
+        total_rows = row;
+        return;
+    }
+
     /* Pass 1: assign tiles to rows, left-aligned */
     for (int gi = 0; gi < fav_count; gi++) {
-        int w, h;
-        if (grid_nso) {
-            /* Switch-style: every card the same wide shape, regardless of cover
-               orientation (art letterboxes onto the card in the renderer). */
-            w = NSO_CARD_W;
-            h = NSO_CARD_H;
-        } else {
-            bool port = fav_is_portrait(gi);
-            w = grid_sq ? LAND_W : (port ? PORT_W : LAND_W);
-            h = grid_sq ? LAND_W : (port ? PORT_H : LAND_H);
-            if (grid_large) { w = w * 13 / 10; h = h * 13 / 10; }   /* Large tiles: ~30% bigger -> ~one less row */
-        }
+        bool port = fav_is_portrait(gi);
+        int w = grid_sq ? LAND_W : (port ? PORT_W : LAND_W);
+        int h = grid_sq ? LAND_W : (port ? PORT_H : LAND_H);
+        if (grid_large) { w = w * 13 / 10; h = h * 13 / 10; }   /* Large tiles: ~30% bigger -> ~one less row */
         if (x + w > right && x > left) { row++; x = left; rh = 0; }
         if (x == left) row_first[row] = gi;
         row_of[gi] = row; xof[gi] = x; wof[gi] = w; hof[gi] = h;
@@ -525,7 +544,8 @@ static void compute_flow(void) {
     total_rows = (fav_count > 0) ? row + 1 : 0;
 
     /* Pass 2: center each row — partial rows (JP-only, mixed, last row) get
-       equal left/right margins instead of being left-aligned. */
+       equal left/right margins instead of being left-aligned. (NSO returned
+       above: n64menu left-aligns partial rows.) */
     for (int r = 0; r < total_rows; r++) {
         int last = row_first[r];
         for (int gi = row_first[r]; gi < fav_count && row_of[gi] == r; gi++) last = gi;
@@ -541,13 +561,14 @@ static void compute_flow(void) {
 
 /* Last flow row that fits fully in the tile area. */
 static int visible_last_row(void) {
-    int top    = TILE_AREA_Y0;
-    int bottom = GRID_Y1 - G_PADY;
+    int top    = grid_nso ? NSO_REGION_Y0 : TILE_AREA_Y0;
+    int bottom = grid_nso ? NSO_REGION_Y1 : (GRID_Y1 - G_PADY);
+    int gap    = grid_nso ? 0 : G_GAP;
     int y = top, r = scroll_row;
     if (r >= total_rows) return total_rows - 1;
     while (r < total_rows) {
         if (y + row_h[r] > bottom) break;
-        y += row_h[r] + G_GAP;
+        y += row_h[r] + gap;
         r++;
     }
     if (r == scroll_row) return scroll_row;   /* always show at least the top row */
@@ -3597,14 +3618,17 @@ static void draw(menu_t *menu, surface_t *d) {
     } else {
         /* Standardized fixed slots: A inspect, B move, S launch, C page, R menu. In A-Z
            mode C does letter jumps ("C: A-Z") and manual Move is disabled (B hidden).
-           Switch style: A launches directly (inspect lives in the R menu). */
-        bool az = menu->settings.always_sort_az;
-        ui_components_actions_bar_buttons_draw(
-            nso_owns_frame() ? "A: Launch" : "A: Inspect",
-            az ? NULL : "B: Move (hold)",
-            "S: Launch",
-            az ? "C: A-Z" : "C: Page",
-            "R: Menu");
+           Switch style draws no actions bar at all — the NSO app has none (A launches;
+           everything else lives in the R menu). */
+        if (!nso_owns_frame()) {
+            bool az = menu->settings.always_sort_az;
+            ui_components_actions_bar_buttons_draw(
+                "A: Inspect",
+                az ? NULL : "B: Move (hold)",
+                "S: Launch",
+                az ? "C: A-Z" : "C: Page",
+                "R: Menu");
+        }
     }
 
     /* Splash overlay: shown until the first full page (all visible rows) of boxart

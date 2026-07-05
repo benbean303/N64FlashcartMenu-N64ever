@@ -8,20 +8,18 @@
 #include "../ui_components/easing.h"
 #include "games_grid_nso.h"
 
-/* Grid area — same bounds as the classic renderer */
-#define NSO_X0              (VISIBLE_AREA_X0)
-#define NSO_Y0              (VISIBLE_AREA_Y0)
-#define NSO_X1              (VISIBLE_AREA_X1)
-#define NSO_Y1              LAYOUT_ACTIONS_SEPARATOR_Y
+/* Grid area — n64menu's exact region (see games_grid_nso.h) */
+#define NSO_X0              NSO_REGION_X0
+#define NSO_Y0              NSO_REGION_Y0
+#define NSO_X1              NSO_REGION_X1
+#define NSO_Y1              NSO_REGION_Y1
+#define NSO_TILE_TOP        NSO_Y0
 
-/* Top strip: selected game title, NSO-style */
-#define NSO_TITLE_H         24
-#define NSO_TILE_TOP        (NSO_Y0 + NSO_TITLE_H)
-
-/* Selection: card enlarges, lifts on a shadow, and gets a pulsing white rim */
-#define NSO_SEL_ENLARGE     8
+/* Selection: card enlarges, lifts on a shadow, and gets a pulsing white rim.
+   10% per side = the NSO app's 1.2x select scale, whatever the card size. */
+#define NSO_SEL_GROW        0.1f
 #define NSO_OUTLINE_W       2
-#define NSO_GAP             6
+#define NSO_GAP             0   /* NSO cards touch — rows pack edge to edge */
 /* n64menu's cosine pulse rate: full cycle ~42 frames at 60fps */
 #define NSO_PULSE_STEP      0.15f
 /* Asymptotic scroll: fraction of the remaining distance covered per frame */
@@ -29,9 +27,11 @@
 /* Popup-open grid dim (matches n64menu's 0.5 title_brightness) */
 #define NSO_DIM_ALPHA       120
 
-/* NSO palette: dark charcoal backdrop, near-black card wells */
+/* NSO palette: dark charcoal backdrop, near-black card wells, and n64menu's
+   red sidebar strip (decorative here — it doesn't open a menu) */
 #define NSO_COL_BG          RGBA32(0x2D, 0x2D, 0x2D, 0xFF)
 #define NSO_COL_CARD        RGBA32(0x1A, 0x1A, 0x1A, 0xFF)
+#define NSO_COL_SIDEBAR     RGBA32(0xFF, 0x00, 0x00, 0xFF)
 
 /* ---- per-frame animation state (reset when the favorites set changes) ---- */
 static float pulse_counter = 0.0f;
@@ -68,11 +68,22 @@ static void nso_outline(int x0, int y0, int x1, int y1, uint8_t bright) {
 static void nso_card(const grid_nso_ctx_t *g, int gi, int cx, int cy, int cw, int ch, float anim) {
     component_boxart_t *b = g->boxart[g->fav_indices[gi]];
 
-    int enlarge = (int)(NSO_SEL_ENLARGE * anim);
-    int x0 = cx - enlarge;
-    int y0 = cy - enlarge;
-    int x1 = cx + cw + enlarge;
-    int y1 = cy + ch + enlarge;
+    int ew = (int)(cw * NSO_SEL_GROW * anim);
+    int eh = (int)(ch * NSO_SEL_GROW * anim);
+    int x0 = cx - ew;
+    int y0 = cy - eh;
+    int x1 = cx + cw + ew;
+    int y1 = cy + ch + eh;
+
+    /* Anchor the zoom at the region edges (n64menu clamps to the viewport):
+       a corner card grows out of its corner, an edge card out of its edge,
+       everything else from its center. */
+    if (anim > 0.01f) {
+        if (x0 < NSO_X0) { x1 += NSO_X0 - x0; x0 = NSO_X0; }
+        if (x1 > NSO_X1) { x0 -= x1 - NSO_X1; x1 = NSO_X1; }
+        if (y0 < NSO_Y0) { y1 += NSO_Y0 - y0; y0 = NSO_Y0; }
+        if (y1 > NSO_Y1) { y0 -= y1 - NSO_Y1; y1 = NSO_Y1; }
+    }
 
     if (anim > 0.01f) {
         /* Soft two-layer drop shadow: the selected card lifts off the shelf */
@@ -136,20 +147,6 @@ static int nso_row_abs_y(const grid_nso_ctx_t *g, int row) {
     return y;
 }
 
-/* Last flow row fully visible in the NSO tile area. */
-static int nso_visible_last_row(const grid_nso_ctx_t *g) {
-    int bottom = NSO_Y1 - NSO_GAP;
-    int y = NSO_TILE_TOP, r = g->scroll_row;
-    if (r >= g->total_rows) return g->total_rows - 1;
-    while (r < g->total_rows) {
-        if (y + g->row_h[r] > bottom) break;
-        y += g->row_h[r] + NSO_GAP;
-        r++;
-    }
-    if (r == g->scroll_row) return g->scroll_row;
-    return r - 1;
-}
-
 void grid_nso_draw_scene (grid_nso_ctx_t *g) {
     if (g->count != last_count) {      /* grid rebuilt -> don't glide from stale offsets */
         last_count   = g->count;
@@ -160,37 +157,15 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g) {
 
     ui_components_box_draw(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, NSO_COL_BG);
 
-    /* Selected game title, top-left like the NSO header */
-    if (g->sel >= 0 && g->sel < g->count) {
-        char name[64];
-        g->name_of(g->sel, name, sizeof(name));
-        int tlen = strlen(name);
-        if (tlen > 0) {
-            rdpq_text_printn(
-                &(rdpq_textparms_t){
-                    .width  = NSO_X1 - NSO_X0,
-                    .height = NSO_TITLE_H,
-                    .align  = ALIGN_LEFT,
-                    .valign = VALIGN_CENTER,
-                },
-                FNT_DEFAULT, NSO_X0, NSO_Y0, name, tlen);
-        }
-    }
+    /* n64menu's red sidebar strip (static decoration in this port) */
+    ui_components_box_draw(0, 0, NSO_SIDEBAR_W, DISPLAY_HEIGHT, NSO_COL_SIDEBAR);
 
     /* ---- Smooth scrolling ----
        The grid view still snaps scroll_row (shared with classic navigation);
        here we turn that into a target offset and glide toward it, drawing any
-       row that intersects the tile area on the way. */
-    int lastr = nso_visible_last_row(g);
-
-    int mid = (NSO_TILE_TOP + NSO_Y1) / 2;
-    int visible_h = 0;
-    for (int r = g->scroll_row; r <= lastr; r++) visible_h += g->row_h[r] + NSO_GAP;
-    if (visible_h > 0) visible_h -= NSO_GAP;
-    int yy_start = mid - visible_h / 2;
-    if (yy_start < NSO_TILE_TOP) yy_start = NSO_TILE_TOP;
-
-    float target_off = (float)(nso_row_abs_y(g, g->scroll_row) - yy_start);
+       row that intersects the tile area on the way. Rows are top-aligned at
+       the region edge, exactly like n64menu. */
+    float target_off = (float)(nso_row_abs_y(g, g->scroll_row) - NSO_TILE_TOP);
     if (!scroll_valid) {
         scroll_off   = target_off;
         scroll_valid = true;

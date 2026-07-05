@@ -10,6 +10,15 @@
 #include "../ui_components.h"
 #include "views.h"
 
+/* NSO screen geometry, taken verbatim from n64menu: a 64px sidebar strip on
+   the left, cards from there to x=624, 16px top/bottom margin. Shared with
+   games_grid.c so layout and navigation use the same bounds. */
+#define NSO_SIDEBAR_W       64
+#define NSO_REGION_X0       64
+#define NSO_REGION_X1       624
+#define NSO_REGION_Y0       16
+#define NSO_REGION_Y1       464
+
 /**
  * @brief Read-only snapshot of the grid view's state for one Switch-style frame.
  *
