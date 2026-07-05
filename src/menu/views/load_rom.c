@@ -496,7 +496,10 @@ static void draw_progress (float progress) {
         rdpq_attach(d, NULL);
         if (load_menu_ptr &&
             load_menu_ptr->settings.grid_render_mode == GRID_RENDER_SWITCH &&
-            load_menu_ptr->load.from_grid) {
+            (load_menu_ptr->load.from_grid ||
+             load_menu_ptr->load.load_favorite_id >= 0)) {
+            /* from_grid is only set by the R-menu/History launch paths; the
+               direct A/S launch marks its origin via load_favorite_id. */
             /* Switch style: black screen + 12-dot spinner bottom-right (the
                zoom-to-black already landed, so this continues seamlessly) */
             grid_nso_spinner_frame();
