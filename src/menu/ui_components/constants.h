@@ -200,6 +200,15 @@
 #define BOXART_HEIGHT_MAX               (158)
 
 /**
+ * @def NSO_ART_WIDTH_MAX
+ * @brief Switch-style wide card art (menu/n64ever/nso-art/<CODE>.png) decodes at
+ * the full-size NSO card dimensions so 1-2 game rows render pixel-perfect.
+ */
+#define NSO_ART_WIDTH_MAX               (256)
+/** @def NSO_ART_HEIGHT_MAX  @brief See NSO_ART_WIDTH_MAX. */
+#define NSO_ART_HEIGHT_MAX              (179)
+
+/**
  * @def BOXART_X
  * @brief X coordinate for boxart image.
  */

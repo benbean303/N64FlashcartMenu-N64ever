@@ -362,6 +362,13 @@ file_image_type_t ui_components_boxart_view_to_type(int view);
 component_boxart_t *ui_components_boxart_init(const char *storage_prefix, const char *game_code, const char *rom_title, const char *rom_path_hint, file_image_type_t current_image_view, bool use_custom);
 
 /**
+ * @brief Load Switch-style wide card art (sd:/menu/n64ever/nso-art/<CODE>.png),
+ * decoded at the full NSO card size (256x179). Returns NULL when the game has
+ * no wide art (caller falls back to the regular boxart chain).
+ */
+component_boxart_t *ui_components_boxart_init_nso(const char *storage_prefix, const char *game_code);
+
+/**
  * @brief Free the box art component resources.
  * 
  * @param b Pointer to the box art component.

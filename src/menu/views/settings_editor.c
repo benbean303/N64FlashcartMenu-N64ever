@@ -144,6 +144,9 @@ static void cycle_grid_style(menu_t *menu, void *arg) {
     if (m >= GRID_RENDER_COUNT) m = GRID_RENDER_CLASSIC;
     menu->settings.grid_render_mode = (grid_render_mode_t)m;
     settings_save(&menu->settings);
+    /* The modes source different art (Switch prefers wide nso-art PNGs), so the
+       cover cache must reload for the new mode. */
+    view_grid_release_boxart();
     update_settings_labels(menu);
 }
 static void cycle_screensaver(menu_t *menu, void *arg) {

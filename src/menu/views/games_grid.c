@@ -850,6 +850,17 @@ static void load_rom_info_into(grid_entry_t *e, int fav_i, menu_t *menu) {
    Returns true if a PNG decode was started (caller should yield this frame). */
 static bool gm_load_boxart(menu_t *menu, int fav_i) {
     boxart_cache_attempted[fav_i] = true;
+    /* Switch style: per-game wide card art from the SD card wins over the
+       regular boxart chain. Decoded at full card size (256x179 = the exact
+       card aspect), so it fills the card with no letterboxing. */
+    if (grid_nso) {
+        component_boxart_t *nb = ui_components_boxart_init_nso(
+            menu->storage_prefix, fav_entry_cache[fav_i].game_code);
+        if (nb) {
+            boxart_cache[fav_i] = nb;
+            return nb->loading;
+        }
+    }
     /* Per-game override (gameconfigs .ini) takes precedence over the global. */
     int gv_ovr = rom_config_get_image_view(menu->bookkeeping.favorite_items[fav_i].primary_path, 0);
     int gv = (gv_ovr >= 0 && gv_ovr < GRID_IMAGE_COUNT) ? gv_ovr : menu->settings.image_view_grid;
