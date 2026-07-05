@@ -300,7 +300,7 @@ int ui_components_boxart_alpha_threshold(const component_boxart_t *b) {
     return (b && (b->type == IMAGE_GAMEPAK_3D || b->type == IMAGE_LOGO) && !b->is_dd) ? 128 : 1;
 }
 
-component_boxart_t *ui_components_boxart_init_nso(const char *storage_prefix, const char *game_code) {
+component_boxart_t *ui_components_boxart_init_nso(const char *storage_prefix, const char *game_code, const char *rom_path_hint) {
     component_boxart_t *b;
 
     if ((b = calloc(1, sizeof(component_boxart_t))) == NULL) {
@@ -309,7 +309,25 @@ component_boxart_t *ui_components_boxart_init_nso(const char *storage_prefix, co
     b->loading = true;
     b->type = IMAGE_BOXART_FRONT;   /* plain art: 1-bit alpha threshold, no cutout handling */
 
-    char png_path[280];
+    char png_path[400];
+
+    /* Filename-keyed art first: romhacks share their base game's code, so a
+       code-keyed PNG can't distinguish them (nor the base game). */
+    if (rom_path_hint && rom_path_hint[0]) {
+        const char *slash = strrchr(rom_path_hint, '/');
+        const char *fname = slash ? slash + 1 : rom_path_hint;
+        char stem[256];
+        strncpy(stem, fname, sizeof(stem) - 1); stem[sizeof(stem) - 1] = '\0';
+        char *dot = strrchr(stem, '.'); if (dot) *dot = '\0';
+        if (stem[0]) {
+            snprintf(png_path, sizeof(png_path), "%smenu/n64ever/nso-art/%s.png",
+                     storage_prefix, stem);
+            if (try_png(b, png_path, NSO_ART_WIDTH_MAX, NSO_ART_HEIGHT_MAX)) {
+                return b;
+            }
+        }
+    }
+
     snprintf(png_path, sizeof(png_path), "%smenu/n64ever/nso-art/%.4s.png",
              storage_prefix, game_code);
     if (try_png(b, png_path, NSO_ART_WIDTH_MAX, NSO_ART_HEIGHT_MAX)) {

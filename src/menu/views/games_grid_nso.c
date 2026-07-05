@@ -157,7 +157,9 @@ static bool intro_frame_begin (void) {
 static void intro_frame_end (void) {
     if (intro_timer >= NSO_INTRO_END || intro_timer <= NSO_INTRO_FADE + NSO_INTRO_HOLD) return;
     float t = (float)(intro_timer - NSO_INTRO_FADE - NSO_INTRO_HOLD) / NSO_INTRO_OUT;
-    intro_logo_draw(-(int)(t * DISPLAY_WIDTH));
+    float e = EASE_NSO_OPEN(t);   /* NSO-eased swipe, not linear (overshoot lands off-screen) */
+    if (e < 0.0f) e = 0.0f;
+    intro_logo_draw(-(int)(e * DISPLAY_WIDTH));
 }
 
 /* Translucent black rectangle (box_draw is fill-mode only, which ignores alpha) */
@@ -257,6 +259,59 @@ static void nso_card(const grid_nso_ctx_t *g, int gi, int cx, int cy, int cw, in
     }
 }
 
+/* ---- sidebar rail: icons clustered at the bottom, avatar at the top ---- */
+#define SB_ICON_X       20
+#define SB_ICON_Y0      304   /* 4 rows of 40px ending 24px above the screen bottom */
+#define SB_ICON_STEP    40
+
+static sprite_t *sb_player = NULL;
+static sprite_t *sb_icons[GRID_NSO_SIDEBAR_COUNT] = { NULL };
+static const char *sb_labels[GRID_NSO_SIDEBAR_COUNT] = {
+    "File Browser", "History", "Settings", "Menu Information",
+};
+
+static void sb_assets_load (void) {
+    if (sb_player) return;
+    sb_player   = sprite_load("rom:/nso_ic_player.sprite");
+    sb_icons[0] = sprite_load("rom:/nso_ic_browser.sprite");
+    sb_icons[1] = sprite_load("rom:/nso_ic_history.sprite");
+    sb_icons[2] = sprite_load("rom:/nso_ic_settings.sprite");
+    sb_icons[3] = sprite_load("rom:/nso_ic_info.sprite");
+}
+
+/* Rail contents at any expansion width: decorative avatar top, icon column
+   bottom; the expanded panel adds a selection plate and text labels. */
+static void nso_sidebar_draw (float panel_w, bool expanded, int sel) {
+    sb_assets_load();
+
+    if (expanded && sel >= 0) {
+        int py = SB_ICON_Y0 + sel * SB_ICON_STEP;
+        ui_components_box_draw(6, py - 8, (int)panel_w - 12, py + 32,
+                               RGBA32(0xB0, 0x00, 0x0E, 0xFF));
+    }
+
+    rdpq_mode_push();
+        rdpq_set_mode_standard();
+        rdpq_mode_alphacompare(1);
+        if (sb_player) rdpq_sprite_blit(sb_player, 12, 16, NULL);
+        for (int i = 0; i < GRID_NSO_SIDEBAR_COUNT; i++) {
+            if (sb_icons[i]) {
+                rdpq_sprite_blit(sb_icons[i], SB_ICON_X, SB_ICON_Y0 + i * SB_ICON_STEP, NULL);
+            }
+        }
+    rdpq_mode_pop();
+
+    if (expanded) {
+        for (int i = 0; i < GRID_NSO_SIDEBAR_COUNT; i++) {
+            int iy = SB_ICON_Y0 + i * SB_ICON_STEP;
+            rdpq_text_printn(
+                &(rdpq_textparms_t){ .width = (int)panel_w - NSO_SIDEBAR_W - 12,
+                                     .height = 24, .align = ALIGN_LEFT, .valign = VALIGN_CENTER },
+                FNT_DEFAULT, NSO_SIDEBAR_W, iy, sb_labels[i], strlen(sb_labels[i]));
+        }
+    }
+}
+
 /* ---- ROM-load spinner: n64menu's 12-dot circle, bottom-right on black ---- */
 static sprite_t *spin_dot = NULL;
 static float     spin_counter = 0.0f;
@@ -316,8 +371,10 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g) {
 
     ui_components_box_draw(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, NSO_COL_BG);
 
-    /* n64menu's red sidebar strip (static decoration in this port) */
+    /* n64menu's red sidebar strip, with the NSO rail: avatar top (decorative),
+       system icons clustered at the bottom */
     ui_components_box_draw(0, 0, NSO_SIDEBAR_W, DISPLAY_HEIGHT, NSO_COL_SIDEBAR);
+    nso_sidebar_draw(NSO_SIDEBAR_W, false, -1);
 
     /* ---- Smooth scrolling ----
        n64menu centers the SELECTED card's midpoint in the region (clamped to
@@ -370,7 +427,8 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g) {
     rdpq_set_scissor(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT);
 
     /* Popup/panel open: dim the shelf behind it, NSO-style. Eased like the
-       viewport scroll so popups fade the shelf down instead of snapping. */
+       viewport scroll so popups fade the shelf down instead of snapping.
+       Drawn before the sidebar so the panel stays bright over the dim shelf. */
     float dim_target = g->dim ? 1.0f : 0.0f;
     float dim_diff = dim_target - dim_level;
     if (fabsf(dim_diff) > 0.02f) dim_level += dim_diff * NSO_SCROLL_EASE;
@@ -378,6 +436,17 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g) {
     if (dim_level > 0.02f) {
         nso_shade_rect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT,
                        (uint8_t)(NSO_DIM_ALPHA * dim_level));
+    }
+
+    /* Sidebar: n64menu's expanding panel, 64 -> 320px with the overshoot
+       bezier on open, mirrored curve on close. Entries fade in with width. */
+    if (g->sidebar_t > 0.001f) {
+        float e = g->sidebar_opening ? EASE_NSO_OPEN(g->sidebar_t)
+                                     : (1.0f - EASE_NSO_CLOSE(1.0f - g->sidebar_t));
+        if (e < 0.0f) e = 0.0f;
+        float w = NSO_SIDEBAR_W + e * 256.0f;
+        ui_components_box_draw(0, 0, (int)w, DISPLAY_HEIGHT, NSO_COL_SIDEBAR);
+        nso_sidebar_draw(w, g->sidebar_t > 0.5f, g->sidebar_sel);
     }
 
     /* Launch: black quad zooms out from the selected card to fullscreen while
@@ -390,7 +459,10 @@ void grid_nso_draw_scene (grid_nso_ctx_t *g) {
         float y0 = easing_lerp(e, sel_rect[1], 0.0f);
         float x1 = easing_lerp(e, sel_rect[2], (float)DISPLAY_WIDTH);
         float y1 = easing_lerp(e, sel_rect[3], (float)DISPLAY_HEIGHT);
-        nso_shade_rect(x0, y0, x1, y1, (uint8_t)(255.0f * t));
+        /* Alpha rides the SAME eased value as the size, so the box turns fully
+           black exactly as it reaches fullscreen (linear alpha lagged behind
+           the overshoot curve and left a translucent full-screen box). */
+        nso_shade_rect(x0, y0, x1, y1, (uint8_t)(255.0f * e));
     }
 
     /* Opening slide-out: the logo panel departs over the finished shelf */

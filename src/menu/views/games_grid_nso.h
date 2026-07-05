@@ -44,6 +44,9 @@ typedef struct {
     float sel_anim;               /**< selection-grow progress 0..1 */
     bool dim;                     /**< a popup/panel is open: dim the grid behind it */
     float launch_t;               /**< zoom-to-black launch progress 0..1, or <0 = inactive */
+    float sidebar_t;              /**< sidebar expansion 0..1 (pre-easing) */
+    bool sidebar_opening;         /**< pick the open (overshoot) vs close curve */
+    int sidebar_sel;              /**< selected sidebar entry */
     void (*name_of)(int gi, char *out, int out_size);   /**< display name of a favorite */
 } grid_nso_ctx_t;
 
@@ -75,6 +78,9 @@ bool grid_nso_intro_active (void);
 /** @brief True during the intro's ANIMATED phases (fade/swipe) — defer SD cover
  *  decodes then so the animation doesn't stutter; load during the static hold. */
 bool grid_nso_intro_anim_busy (void);
+
+/** @brief Number of sidebar entries (labels live in the renderer). */
+#define GRID_NSO_SIDEBAR_COUNT 4
 
 /** @brief Skip the rest of the opening sequence (any button). */
 void grid_nso_intro_skip (void);

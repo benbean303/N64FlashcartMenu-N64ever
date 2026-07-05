@@ -425,7 +425,15 @@ static void draw (menu_t *menu, surface_t *d) {
     }
 
     if (menu->load_pending.rom_file) {
-        draw_load_content(0.0f);
+        if (menu->settings.grid_render_mode == GRID_RENDER_SWITCH &&
+            (menu->load.from_grid || menu->load.load_favorite_id >= 0)) {
+            /* The pending frame(s) before load() starts must already be the
+               spinner screen — drawing the classic layout here flashed it for
+               a split second before the progress callback took over. */
+            grid_nso_spinner_frame();
+        } else {
+            draw_load_content(0.0f);
+        }
         rdpq_detach_show();
         return;
     }

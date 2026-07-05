@@ -75,6 +75,8 @@ void sound_init_sfx (void) {
     // global mixer/sample rate was reconfigured to a lower value for MP3.
     mixer_ch_set_limits(SOUND_SFX_CHANNEL, 16, DEFAULT_FREQUENCY, 0);
     mixer_ch_set_vol(SOUND_SFX_CHANNEL, 0.5f, 0.5f);
+    mixer_ch_set_limits(SOUND_SFX_CHANNEL_ALT, 16, DEFAULT_FREQUENCY, 0);
+    mixer_ch_set_vol(SOUND_SFX_CHANNEL_ALT, 0.5f, 0.5f);
     wav64_open(&sfx_cursor,  "rom:/cursorsound.wav64");
     wav64_open(&sfx_exit,    "rom:/back.wav64");
     wav64_open(&sfx_setting, "rom:/settings.wav64");
@@ -160,7 +162,14 @@ void sound_play_effect(sound_effect_t sfx) {
                 wav64_play(&sfx_error, SOUND_SFX_CHANNEL);
                 break;
             case SFX_GRID_MOVE:
-                if (sfx_grid_loaded && grid_sfx_active) wav64_play(&sfx_grid_move, SOUND_SFX_CHANNEL);
+                if (sfx_grid_loaded && grid_sfx_active) {
+                    /* Round-robin: held-direction repeats re-trigger faster than the
+                       tick finishes; alternating channels lets plays overlap instead
+                       of clipping the tail of the previous one. */
+                    static int move_ch = 0;
+                    wav64_play(&sfx_grid_move, move_ch ? SOUND_SFX_CHANNEL_ALT : SOUND_SFX_CHANNEL);
+                    move_ch ^= 1;
+                }
                 break;
             case SFX_GRID_ENTER:
                 if (sfx_grid_loaded && grid_sfx_active) wav64_play(&sfx_grid_enter, SOUND_SFX_CHANNEL);

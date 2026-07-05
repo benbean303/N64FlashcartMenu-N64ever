@@ -855,7 +855,8 @@ static bool gm_load_boxart(menu_t *menu, int fav_i) {
        card aspect), so it fills the card with no letterboxing. */
     if (grid_nso) {
         component_boxart_t *nb = ui_components_boxart_init_nso(
-            menu->storage_prefix, fav_entry_cache[fav_i].game_code);
+            menu->storage_prefix, fav_entry_cache[fav_i].game_code,
+            path_get(menu->bookkeeping.favorite_items[fav_i].primary_path));
         if (nb) {
             boxart_cache[fav_i] = nb;
             return nb->loading;
@@ -2836,6 +2837,13 @@ static void gs_popup_draw(void);
 static int nso_launch_timer = -1;
 static bool nso_owns_frame(void);
 
+/* Switch-style sidebar: system-level entries on the red strip. Opens with
+   d-pad left from the leftmost column (n64menu's cursor_x < 0 mechanic). */
+#define NSO_SB_FRAMES 10
+static bool nso_sb_open = false;
+static int  nso_sb_anim = 0;      /* 0..NSO_SB_FRAMES */
+static int  nso_sb_sel  = 0;
+
 static void process(menu_t *menu) {
     compute_flow();
 
@@ -2847,6 +2855,35 @@ static void process(menu_t *menu) {
         if (menu->actions.enter || menu->actions.back || menu->actions.settings ||
             menu->actions.options) {
             grid_nso_intro_skip();
+        }
+        return;
+    }
+
+    /* Sidebar animation always advances toward its state */
+    if (nso_sb_open  && nso_sb_anim < NSO_SB_FRAMES) nso_sb_anim++;
+    if (!nso_sb_open && nso_sb_anim > 0)             nso_sb_anim--;
+
+    /* Sidebar owns input while open */
+    if (nso_sb_open && nso_owns_frame() &&
+        !show_history && !show_metadata && !grid_more_active && !show_inspect) {
+        if (menu->actions.back || menu->actions.go_right) {
+            nso_sb_open = false;
+            sound_play_effect(SFX_GRID_BACK);
+        } else if (menu->actions.go_up) {
+            nso_sb_sel = (nso_sb_sel + GRID_NSO_SIDEBAR_COUNT - 1) % GRID_NSO_SIDEBAR_COUNT;
+            sound_play_effect(SFX_CURSOR);
+        } else if (menu->actions.go_down) {
+            nso_sb_sel = (nso_sb_sel + 1) % GRID_NSO_SIDEBAR_COUNT;
+            sound_play_effect(SFX_CURSOR);
+        } else if (menu->actions.enter) {
+            nso_sb_open = false;
+            sound_play_effect(SFX_GRID_ENTER);
+            switch (nso_sb_sel) {
+                case 0: gm_file_browser(menu, NULL); break;
+                case 1: gm_open_history(menu, NULL); break;
+                case 2: gm_go_to_mode(menu, (void *)(intptr_t)MENU_MODE_SETTINGS_EDITOR); break;
+                case 3: gm_go_to_mode(menu, (void *)(intptr_t)MENU_MODE_CREDITS); break;
+            }
         }
         return;
     }
@@ -3324,6 +3361,14 @@ static void process(menu_t *menu) {
         int t = nearest_in_row(r, xof[sel_fav] + wof[sel_fav] / 2);
         if (t >= 0) { sel_fav = t; ensure_visible(); sound_play_effect(SFX_GRID_MOVE); }
     } else if (menu->actions.go_left) {
+        /* Switch style: left from the leftmost column opens the sidebar
+           (n64menu's cursor_x < 0), instead of wrapping to the previous row. */
+        if (nso_owns_frame() && xof[sel_fav] == NSO_REGION_X0) {
+            nso_sb_open = true;
+            nso_sb_sel  = 0;
+            sound_play_effect(SFX_GRID_ENTER);
+            return;
+        }
         /* Past the leftmost tile -> last tile of the row above (wraps first<->last overall). */
         sel_fav = (sel_fav > 0) ? sel_fav - 1 : fav_count - 1;
         ensure_visible(); sound_play_effect(SFX_GRID_MOVE);
@@ -3438,6 +3483,9 @@ static void nso_fill_ctx(menu_t *menu, grid_nso_ctx_t *ctx, bool dim) {
         .dim         = dim,
         .launch_t    = (nso_launch_timer >= 0)
                            ? (float)nso_launch_timer / NSO_LAUNCH_FRAMES : -1.0f,
+        .sidebar_t       = (float)nso_sb_anim / NSO_SB_FRAMES,
+        .sidebar_opening = nso_sb_open,
+        .sidebar_sel     = nso_sb_sel,
         .name_of     = nso_name_of,
     };
 }
@@ -3460,7 +3508,8 @@ static void draw(menu_t *menu, surface_t *d) {
         /* Popups and panels draw over a dimmed NSO shelf below — no theme flip. */
         grid_nso_ctx_t ctx;
         nso_fill_ctx(menu, &ctx,
-                     show_history || show_metadata || grid_more_active || show_inspect);
+                     show_history || show_metadata || grid_more_active ||
+                     show_inspect || nso_sb_open);
         grid_nso_draw_scene(&ctx);
     } else {
     /* Classic scene. Body intentionally NOT re-indented: it is untouched
@@ -3894,6 +3943,8 @@ void view_games_grid_init(menu_t *menu) {
     move_tick            = 0;
     move_r_held          = 0;
     nso_launch_timer     = -1;
+    nso_sb_open          = false;
+    nso_sb_anim          = 0;
     grid_sq              = menu->settings.grid_square_tiles;
     grid_large           = menu->settings.grid_large_tiles;
     grid_nso             = (menu->settings.grid_render_mode == GRID_RENDER_SWITCH);

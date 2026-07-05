@@ -106,7 +106,12 @@ IMAGES = \
 	placeholder-cart.png \
 	placeholder-disc.png \
 	credits_logo.png \
-	nso_dot.png
+	nso_dot.png \
+	nso_ic_browser.png \
+	nso_ic_history.png \
+	nso_ic_settings.png \
+	nso_ic_info.png \
+	nso_ic_player.png
 
 SOUNDS = \
 	cursorsound.wav \

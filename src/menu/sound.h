@@ -11,6 +11,9 @@
 
 #define SOUND_SFX_CHANNEL           (0) /**< Channel for sound effects */
 #define SOUND_MP3_PLAYER_CHANNEL    (2) /**< Channel for MP3 player sound */
+#define SOUND_SFX_CHANNEL_ALT       (4) /**< Alternate SFX channel: rapid repeats
+                                             (grid move) round-robin between the two so
+                                             a re-trigger doesn't clip the previous play */
 
 
 /**
